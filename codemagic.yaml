@@ -1,0 +1,56 @@
+workflows:
+  build-demo-ipa:
+    name: Build Terminus Demo IPA
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: 27.2
+    scripts:
+      - name: Show toolchain
+        script: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i ios || true
+      - name: Build Demo without code signing
+        script: |
+          set -euo pipefail
+          xcodebuild \
+            -project demo/Demo.xcodeproj \
+            -target Demo \
+            -configuration Release \
+            -sdk iphoneos \
+            ARCHS=arm64e \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            VALIDATE_PRODUCT=NO \
+            CONFIGURATION_BUILD_DIR="$CM_BUILD_DIR/build" \
+            build
+          test -d "$CM_BUILD_DIR/build/Demo.app"
+          file "$CM_BUILD_DIR/build/Demo.app/Demo"
+      - name: Package unsigned IPA
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          rm -rf Payload Demo-unsigned.ipa
+          mkdir Payload
+          cp -R build/Demo.app Payload/
+          zip -qry Demo-unsigned.ipa Payload
+          ls -lh Demo-unsigned.ipa
+          shasum -a 256 Demo-unsigned.ipa | tee Demo-unsigned.ipa.sha256
+    artifacts:
+      - Demo-unsigned.ipa
+      - Demo-unsigned.ipa.sha256
+    publishing:
+      scripts:
+        - name: Upload IPA to litterbox
+          script: |
+            IPA="$CM_BUILD_DIR/Demo-unsigned.ipa"
+            if [ -f "$IPA" ]; then
+              echo "===== LITTERBOX UPLOAD START ====="
+              curl -s --max-time 120 -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@$IPA" https://litterbox.catbox.moe/resources/internals/api.php || true
+              echo ""
+              echo "===== LITTERBOX UPLOAD END ====="
+            fi

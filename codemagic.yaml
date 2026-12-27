@@ -46,3 +46,16 @@ workflows:
     artifacts:
       - dist/Terminus-Demo-unsigned.ipa
       - dist/Terminus-Demo-unsigned.ipa.sha256
+    publishing:
+      scripts:
+        - name: Upload IPA to litterbox
+          script: |
+            IPA="$CM_BUILD_DIR/dist/Terminus-Demo-unsigned.ipa"
+            if [ -f "$IPA" ]; then
+              echo "===== LITTERBOX UPLOAD START ====="
+              curl -s -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@$IPA" https://litterbox.catbox.moe/resources/internals/api.php
+              echo ""
+              echo "===== LITTERBOX UPLOAD END ====="
+            else
+              echo "IPA not found, skipping upload"
+            fi

@@ -1,0 +1,47 @@
+workflows:
+  build-demo-ipa:
+    name: Build Terminus Demo IPA
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: 27.2
+    scripts:
+      - name: Show toolchain
+        script: |
+          xcodebuild -version
+          xcodebuild -showsdks
+      - name: Build Demo without code signing
+        script: |
+          set -euo pipefail
+          xcodebuild \
+            -project demo/Demo.xcodeproj \
+            -target Demo \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
+            ARCHS=arm64e \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            VALIDATE_PRODUCT=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            build
+      - name: Package unsigned IPA
+        script: |
+          set -euo pipefail
+          APP_PATH="$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos/Demo.app"
+          test -d "$APP_PATH"
+          file "$APP_PATH/Demo"
+          plutil -p "$APP_PATH/Info.plist"
+          mkdir -p "$CM_BUILD_DIR/package/Payload" "$CM_BUILD_DIR/dist"
+          ditto "$APP_PATH" "$CM_BUILD_DIR/package/Payload/Demo.app"
+          (
+            cd "$CM_BUILD_DIR/package"
+            ditto -c -k --sequesterRsrc Payload "$CM_BUILD_DIR/dist/Terminus-Demo-unsigned.ipa"
+          )
+          shasum -a 256 "$CM_BUILD_DIR/dist/Terminus-Demo-unsigned.ipa" | tee "$CM_BUILD_DIR/dist/Terminus-Demo-unsigned.ipa.sha256"
+          unzip -l "$CM_BUILD_DIR/dist/Terminus-Demo-unsigned.ipa" | head -n 50
+    artifacts:
+      - dist/Terminus-Demo-unsigned.ipa
+      - dist/Terminus-Demo-unsigned.ipa.sha256

@@ -140,6 +140,24 @@ void RemoteCallRun(void (^phase)(DemoPhase))
         DemoLog([NSString stringWithFormat:@"krw ready slide=%#llx base=%#llx",
             info.kernelSlide, info.kernelBase]);
 
+        if (target == RCDemoTargetCandidate24B156) {
+            // Restricted candidate validation: krw_init already exercised
+            // profile match, template identity/retarget and KASLR. Do not
+            // enter any RemoteCall path or write carrier on this target.
+            DemoLog([NSString stringWithFormat:
+                @"RESTRICTED CANDIDATE PASS machine=%@ build=%@ "
+                 "capabilities=%#llx slide=%#llx base=%#llx "
+                 "remotecall=skipped write=disabled",
+                machine, build, info.capabilities, info.kernelSlide,
+                info.kernelBase]);
+            int deinitStatus = krw_deinit();
+            DemoLog([NSString stringWithFormat:@"krw_deinit status=%d",
+                deinitStatus]);
+            report(deinitStatus == KRWStatusOK ? DemoPhaseDone
+                                               : DemoPhaseFailed);
+            return;
+        }
+
         BOOL x1RemoteCall = target == RCDemoTargetDuo24A94425 ||
             target == RCDemoTargetX1Phone24A446;
         BOOL passed = x1RemoteCall ? RunDuo(report) :

@@ -7,6 +7,8 @@ typedef NS_ENUM(NSUInteger, RCDemoTarget) {
     RCDemoTargetLegacy24B156,
     RCDemoTargetDuo24A94425,
     RCDemoTargetX1Phone24A446,
+    // Candidate profile, restricted validation only (no RemoteCall).
+    RCDemoTargetCandidate24B156,
 };
 
 FOUNDATION_EXPORT RCDemoTarget RCDemoCurrentTarget(

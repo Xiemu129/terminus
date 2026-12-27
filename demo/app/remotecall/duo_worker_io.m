@@ -16,6 +16,35 @@
 #import <time.h>
 #import <unistd.h>
 
+#include <stdarg.h>
+#include <stdio.h>
+#include <sys/time.h>
+
+static void RCIOWorkerTrace(NSString *format, ...) {
+    static FILE *file;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *path = [NSHomeDirectory()
+            stringByAppendingPathComponent:@"Documents/worker.log"];
+        file = fopen(path.UTF8String, "a");
+        if (file) setvbuf(file, NULL, _IONBF, 0);
+    });
+    if (!file) return;
+    struct timeval now = {0};
+    gettimeofday(&now, NULL);
+    struct tm local = {0};
+    localtime_r(&now.tv_sec, &local);
+    char stamp[32] = {0};
+    strftime(stamp, sizeof(stamp), "%H:%M:%S", &local);
+    va_list ap;
+    va_start(ap, format);
+    NSString *line = [[NSString alloc] initWithFormat:format arguments:ap];
+    va_end(ap);
+    fprintf(file, "%s.%03d %s\n", stamp, (int)(now.tv_usec / 1000),
+            line.UTF8String);
+    fflush(file);
+}
+
 static NSString *const RCDuoWorkerIOErrorDomain =
     @"com.0xjohnny.krw.duo-worker-io";
 static const uint16_t kDuoWorkerIOPort = 47193;
@@ -234,9 +263,11 @@ static BOOL RCIOExchange(RCDuoWorkerIO *io, RCDuoWorkerOp operation,
         .length = (uint32_t)length,
     };
     RCDuoWorkerReply reply = {0};
-    BOOL exchanged =
-        RCIOTransfer(io->fd, &request, sizeof(request), YES) &&
-        RCIOTransfer(io->fd, &reply, sizeof(reply), NO);
+    BOOL sent = RCIOTransfer(io->fd, &request, sizeof(request), YES);
+    int sendErrno = sent ? 0 : errno;
+    BOOL received = sent && RCIOTransfer(io->fd, &reply, sizeof(reply), NO);
+    int recvErrno = (sent && !received) ? errno : 0;
+    BOOL exchanged = sent && received;
     uint32_t expectedReplyLength =
         operation == RCDuoWorkerOpRead && reply.status == KRWStatusOK ?
             (uint32_t)length : 0;
@@ -249,9 +280,9 @@ static BOOL RCIOExchange(RCDuoWorkerIO *io, RCDuoWorkerOp operation,
         if (error) *error = RCIOError(
             valid ? reply.status : 3,
             [NSString stringWithFormat:
-                @"worker op=%u seq=%u address=0x%016llx exchange=%d status=%d errno=%d",
+                @"worker op=%u seq=%u address=0x%016llx exchange=%d status=%d errno=%d sent=%d received=%d send_errno=%d recv_errno=%d",
                 operation, request.sequence, address, exchanged,
-                reply.status, errno]);
+                reply.status, errno, sent, received, sendErrno, recvErrno]);
         return NO;
     }
     if (operation == RCDuoWorkerOpRead)
@@ -1194,13 +1225,21 @@ void RCDuoWorkerIOServer(void) {
     }
     fprintf(stderr,
         "RC DUO WORKER_IO auth=PASS mode=socket-frame nonblocking=1\n");
+    RCIOWorkerTrace(@"auth=PASS pid=%d", getpid());
     uint32_t expectedSequence = 1;
     BOOL usedCarrier = NO;
     BOOL terminalScript = NO;
     BOOL bulkSessionActive = NO;
     for (;;) {
         RCDuoWorkerRequest request = {0};
-        if (!RCIOTransfer(client, &request, sizeof(request), NO)) break;
+        if (!RCIOTransfer(client, &request, sizeof(request), NO)) {
+            RCIOWorkerTrace(@"request_transfer_fail expected=%u errno=%d",
+                            expectedSequence, errno);
+            break;
+        }
+        RCIOWorkerTrace(@"request seq=%u op=%u addr=0x%016llx len=%u",
+                        request.sequence, request.operation, request.address,
+                        request.length);
         RCDuoWorkerReply reply = {
             .magic = kDuoWorkerIOMagic,
             .sequence = expectedSequence,
@@ -1210,6 +1249,9 @@ void RCDuoWorkerIOServer(void) {
             request.sequence == expectedSequence &&
             request.reserved == 0;
         if (!valid) {
+            RCIOWorkerTrace(@"request_invalid seq=%u expected=%u magic=0x%016llx reserved=0x%016llx",
+                            request.sequence, expectedSequence,
+                            request.magic, request.reserved);
             fprintf(stderr,
                 "RC DUO WORKER_IO request_invalid seq=%u expected=%u\n",
                 request.sequence, expectedSequence);
@@ -1311,11 +1353,23 @@ void RCDuoWorkerIOServer(void) {
             (unsigned long long)((uint64_t)clock() - start),
             reply.status == KRWStatusOK ? "none" :
                 (krw_last_error().UTF8String ?: "unknown"));
-        if (!RCIOTransfer(client, &reply, sizeof(reply), YES)) break;
-        if (request.operation == RCDuoWorkerOpClose) break;
+        if (!RCIOTransfer(client, &reply, sizeof(reply), YES)) {
+            RCIOWorkerTrace(@"reply_transfer_fail seq=%u errno=%d",
+                            request.sequence, errno);
+            break;
+        }
+        RCIOWorkerTrace(@"replied seq=%u status=%d", request.sequence,
+                        reply.status);
+        if (request.operation == RCDuoWorkerOpClose) {
+            RCIOWorkerTrace(@"close_requested seq=%u", request.sequence);
+            break;
+        }
     }
+    RCIOWorkerTrace(@"server_loop_exit");
     int sessionEnd = krw_kread_bulk_session_end();
     if (sessionEnd != KRWStatusOK) {
+        RCIOWorkerTrace(@"final_read_session_end=%d error=%s",
+                        sessionEnd, krw_last_error().UTF8String ?: "unknown");
         fprintf(stderr,
             "RC DUO WORKER_IO final_read_session_end=%d error=%s\n",
             sessionEnd, krw_last_error().UTF8String ?: "unknown");

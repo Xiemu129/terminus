@@ -1,0 +1,71 @@
+name: Build Terminus Demo IPA
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-demo-ipa.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Build Demo without code signing
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project demo/Demo.xcodeproj \
+            -target Demo \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            ARCHS=arm64e \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            VALIDATE_PRODUCT=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/Demo.app"
+          test -d "$APP_PATH"
+          file "$APP_PATH/Demo"
+          plutil -p "$APP_PATH/Info.plist"
+
+          PACKAGE_DIR="$RUNNER_TEMP/package"
+          mkdir -p "$PACKAGE_DIR/Payload" dist
+          ditto "$APP_PATH" "$PACKAGE_DIR/Payload/Demo.app"
+          (
+            cd "$PACKAGE_DIR"
+            ditto -c -k --sequesterRsrc Payload "$GITHUB_WORKSPACE/dist/Terminus-Demo-unsigned.ipa"
+          )
+          shasum -a 256 dist/Terminus-Demo-unsigned.ipa | tee dist/Terminus-Demo-unsigned.ipa.sha256
+          unzip -l dist/Terminus-Demo-unsigned.ipa | head -n 50
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Terminus-Demo-unsigned-ipa
+          path: |
+            dist/Terminus-Demo-unsigned.ipa
+            dist/Terminus-Demo-unsigned.ipa.sha256
+          if-no-files-found: error

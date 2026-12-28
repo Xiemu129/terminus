@@ -261,17 +261,9 @@ static NSString *SystemValue(const char *name)
                         break;
                     case DemoPhaseDone:
                         [self append:@"SpringBoard overlay installed."];
+                        [self append:@"Press Home to view it; returning to Terminus keeps this run's log."];
                         [self appendStage:@"DONE"];
                         [self finish:KRWStatusOK];
-                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
-                                1 * NSEC_PER_SEC),
-                            dispatch_get_main_queue(), ^{
-                            [UIApplication.sharedApplication
-                                performSelector:NSSelectorFromString(@"suspend")];
-                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
-                                    500 * NSEC_PER_MSEC),
-                                dispatch_get_main_queue(), ^{ exit(0); });
-                        });
                         break;
                     case DemoPhaseFailed:
                         [self appendStage:@"FAIL"];

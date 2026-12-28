@@ -112,3 +112,16 @@ workflows:
               echo ""
               echo "===== LITTERBOX UPLOAD END ====="
             fi
+
+  inspect-kc:
+    name: Inspect kernelcache layout
+    max_build_duration: 20
+    instance_type: mac_mini_m2
+    environment:
+      xcode: 27.2
+    scripts:
+      - name: Inspect kernelcache
+        script: |
+          swift tools/inspect_kernelcache.swift resources/kernelcache.iphone18,1-24B156 kc-report.json
+    artifacts:
+      - kc-report.json

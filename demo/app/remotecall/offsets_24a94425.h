@@ -229,14 +229,8 @@ static inline KRWDuoRemoteCallTarget KRWDuoRemoteCallCurrentTarget(void)
     static dispatch_once_t once;
     static KRWDuoRemoteCallTarget target;
     dispatch_once(&once, ^{
-        if (KRWDuoSystemValueEquals("hw.machine", "iPhone19,4") &&
-            KRWDuoSystemValueEquals("kern.osversion", "24A94425")) {
-            target = KRWDuoRemoteCallTarget24A94425;
-        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone19,2") &&
-                   KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
-            target = KRWDuoRemoteCallTarget24A446;
-        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone18,1") &&
-                   KRWDuoSystemValueEquals("kern.osversion", "24B156")) {
+        if (KRWDuoSystemValueEquals("hw.machine", "iPhone18,1") &&
+            KRWDuoSystemValueEquals("kern.osversion", "24B156")) {
             target = KRWDuoRemoteCallTarget24B156H18;
         } else {
             target = KRWDuoRemoteCallTargetUnsupported;

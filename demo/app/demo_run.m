@@ -1,11 +1,8 @@
 #import "bridging_header.h"
-#import "bulk_session_lease.h"
 #import "demo_target.h"
 #import "remotecall/duo_milestone.h"
 #import "remotecall/duo_worker_io.h"
 #import "krw.h"
-#import "rc_compat.h"
-#import "remotecall.h"
 
 static void DemoLog(NSString *line)
 {
@@ -70,34 +67,6 @@ static BOOL RunDuo(void (^report)(DemoPhase))
     return passed;
 }
 
-static BOOL RunLegacy(KRWInfo info, void (^report)(DemoPhase))
-{
-    rc_compat_init(info.kernelSlide);
-
-    NSString *error = nil;
-    if (!RCBulkSessionBegin(&error)) {
-        DemoLog([NSString stringWithFormat:
-            @"bulk session begin failed; reboot before retrying: %@", error]);
-        return NO;
-    }
-
-    int status = rc_run(^(NSInteger stage) {
-        ReportRemoteCallStage(report, stage);
-    });
-
-    NSString *endError = nil;
-    if (!RCBulkSessionEnd(&endError)) {
-        DemoLog([NSString stringWithFormat:
-            @"bulk session end failed; reboot before retrying: %@", endError]);
-        return NO;
-    }
-    if (status != 0) {
-        DemoLog([NSString stringWithFormat:@"RemoteCall failed: %d", status]);
-        return NO;
-    }
-    return YES;
-}
-
 void RemoteCallRun(void (^phase)(DemoPhase))
 {
     void (^report)(DemoPhase) = [phase copy];
@@ -105,20 +74,11 @@ void RemoteCallRun(void (^phase)(DemoPhase))
         NSString *machine = nil;
         NSString *build = nil;
         RCDemoTarget target = RCDemoCurrentTarget(&machine, &build);
-        if (target == RCDemoTargetUnsupported) {
+        if (target != RCDemoTargetDuo24B156H18) {
             DemoLog([NSString stringWithFormat:@"unsupported target %@/%@",
                 machine, build]);
             report(DemoPhaseFailed);
             return;
-        }
-
-        if (target == RCDemoTargetLegacy24B156) {
-            NSString *error = nil;
-            if (!RCBulkSessionAdmit(&error)) {
-                DemoLog(error);
-                report(DemoPhaseFailed);
-                return;
-            }
         }
 
         report(DemoPhaseKASLR);
@@ -140,11 +100,7 @@ void RemoteCallRun(void (^phase)(DemoPhase))
         DemoLog([NSString stringWithFormat:@"krw ready slide=%#llx base=%#llx",
             info.kernelSlide, info.kernelBase]);
 
-        BOOL x1RemoteCall = target == RCDemoTargetDuo24A94425 ||
-            target == RCDemoTargetX1Phone24A446 ||
-            target == RCDemoTargetDuo24B156H18;
-        BOOL passed = x1RemoteCall ? RunDuo(report) :
-            RunLegacy(info, report);
+        BOOL passed = RunDuo(report);
         report(passed ? DemoPhaseDone : DemoPhaseFailed);
     });
 }

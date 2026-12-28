@@ -23,18 +23,6 @@ RCDemoTarget RCDemoCurrentTarget(NSString **machineOut, NSString **buildOut)
     if (machineOut) *machineOut = machine;
     if (buildOut) *buildOut = build;
 
-    if ([machine isEqualToString:@"iPhone12,8"] &&
-        [build isEqualToString:@"24B156"]) {
-        return RCDemoTargetLegacy24B156;
-    }
-    if ([machine isEqualToString:@"iPhone19,4"] &&
-        [build isEqualToString:@"24A94425"]) {
-        return RCDemoTargetDuo24A94425;
-    }
-    if ([machine isEqualToString:@"iPhone19,2"] &&
-        [build isEqualToString:@"24A446"]) {
-        return RCDemoTargetX1Phone24A446;
-    }
     if ([machine isEqualToString:@"iPhone18,1"] &&
         [build isEqualToString:@"24B156"]) {
         return RCDemoTargetDuo24B156H18;

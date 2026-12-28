@@ -334,12 +334,8 @@
 				A1000000000000000000000B /* target_profile.m in Sources */,
 				A10000000000000000000028 /* demo_run.m in Sources */,
 				A10000000000000000000029 /* demo_target.m in Sources */,
-				A1000000000000000000002A /* bulk_session_lease.m in Sources */,
-				A1000000000000000000002B /* remotecall.m in Sources */,
-				A1000000000000000000002C /* rc_compat.m in Sources */,
 				A1000000000000000000002D /* duo_milestone.m in Sources */,
 				A1000000000000000000002E /* duo_worker_io.m in Sources */,
-				A1000000000000000000002F /* preflight.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

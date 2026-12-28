@@ -763,6 +763,29 @@ static BOOL RCResolveProcByName(const char *wanted, uint64_t slide,
             }
         }
     }
+    pid_t candidates[64];
+    // Fast path 2: SpringBoard is started early and normally owns a low
+    // PID. Probe the common range through the kernel PID hash and confirm
+    // the process name before falling back to the allproc walk.
+    candidates[0] = 37;
+    unsigned candidateCount = 1;
+    for (pid_t pid = 20; pid <= 80; ++pid) {
+        if (pid != 37) candidates[candidateCount++] = pid;
+    }
+    for (unsigned i = 0; i < candidateCount; ++i) {
+        uint64_t candidate = 0;
+        NSError *candidateError = nil;
+        if (!RCResolveProcByPID(candidates[i], slide, &candidate,
+                                &candidateError)) continue;
+        char name[17] = {0};
+        if (!RCRead(candidate + o->proc_name, name, sizeof(name) - 1,
+                    &candidateError, @"proc.p_comm")) continue;
+        if (strncmp(name, wanted, sizeof(name) - 1) == 0) {
+            *procOut = candidate;
+            if (pidOut) *pidOut = candidates[i];
+            return YES;
+        }
+    }
     // Fallback: bounded allproc walk. Only read p_pid after the name
     // matches, cutting the walk from three reads per process to two.
     uint64_t raw = 0;
@@ -8712,7 +8735,7 @@ cleanup:
 enum {
     RCDuoOverlaySpillBytes = 80,
     RCDuoOverlayTableMax = 0x140,
-    RCDuoOverlayPhasePauseSeconds = 12,
+    RCDuoOverlayPhasePauseSeconds = 2,
 };
 
 static BOOL RCDuoTranslateSharedCacheAddress(

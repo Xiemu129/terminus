@@ -1,4 +1,5 @@
 #import "krw.h"
+#import "bridging_header.h"
 
 #import <UIKit/UIKit.h>
 #import <sys/sysctl.h>
@@ -230,22 +231,58 @@ static NSString *SystemValue(const char *name)
         }
 
         KRWInfo info = krw_info();
-        if (stableSocket) {
-            status = krw_deinit();
-            if (status != KRWStatusOK) {
-                [self appendStage:@"FAIL"];
-                [self append:[NSString stringWithFormat:
-                    @"Socket cleanup failed: %@", krw_last_error()]];
-                [self finish:status];
-                return;
-            }
-        }
         [self appendStage:@"PASS"];
         [self append:[NSString stringWithFormat:@"%@ passed.", suite]];
         [self append:[NSString stringWithFormat:
             @"Kernel base: %#llx\nKernel slide: %#llx\nCapabilities: %#llx",
             info.kernelBase, info.kernelSlide, info.capabilities]];
-        [self finish:KRWStatusOK];
+        // Keep the kernel primitive live; RemoteCall needs it to install
+        // the SpringBoard overlay after the self-test passes.
+        [self setRunTitle:@"REMOTECALL"];
+        [self appendStage:@"SpringBoard overlay"];
+        RemoteCallRun(^(DemoPhase phase) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                switch (phase) {
+                    case DemoPhaseFind:
+                        [self setRunTitle:@"FINDING SPRINGBOARD"];
+                        [self append:@"finding SpringBoard..."];
+                        break;
+                    case DemoPhaseRemoteCall:
+                        [self setRunTitle:@"REMOTECALL 1/3"];
+                        [self append:@"remotecalling... (1/3)"];
+                        break;
+                    case DemoPhaseRemoteCall2:
+                        [self setRunTitle:@"REMOTECALL 2/3"];
+                        [self append:@"remotecalling... (2/3)"];
+                        break;
+                    case DemoPhaseRemoteCall3:
+                        [self setRunTitle:@"REMOTECALL 3/3"];
+                        [self append:@"remotecalling... (3/3)"];
+                        break;
+                    case DemoPhaseDone:
+                        [self append:@"SpringBoard overlay installed."];
+                        [self appendStage:@"DONE"];
+                        [self finish:KRWStatusOK];
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                1 * NSEC_PER_SEC),
+                            dispatch_get_main_queue(), ^{
+                            [UIApplication.sharedApplication
+                                performSelector:NSSelectorFromString(@"suspend")];
+                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                    500 * NSEC_PER_MSEC),
+                                dispatch_get_main_queue(), ^{ exit(0); });
+                        });
+                        break;
+                    case DemoPhaseFailed:
+                        [self appendStage:@"FAIL"];
+                        [self append:@"RemoteCall failed — reboot and try again"];
+                        [self finish:KRWStatusPrimitiveFailed];
+                        break;
+                    default:
+                        break;
+                }
+            });
+        });
     });
 }
 

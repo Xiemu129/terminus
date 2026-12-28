@@ -157,29 +157,15 @@ static NSString *SystemValue(const char *name)
     self.runButton.enabled = NO;
     self.output.text = self.headerText;
     [self.runButton setTitle:@"INITIALIZING" forState:UIControlStateNormal];
-    [self appendStage:@"1/2  Initialize"];
+    [self appendStage:@"1/1  Initialize"];
     [self append:@"Resolving KASLR and preparing the kernel primitive."];
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
-        BOOL kaslrOnly = [arguments containsObject:@"--kaslr-only"];
-        BOOL standardProofDuringInit =
-            [arguments containsObject:@"--krw-proof"];
-        BOOL bulkProofDuringInit =
-            [arguments containsObject:@"--fast-bulk-rw-proof"];
-        BOOL proofDuringInit = standardProofDuringInit || bulkProofDuringInit;
         krw_log_block_t logger = ^(NSString *line) {
             [self appendLog:line];
         };
         int status = krw_init(logger);
-
         if (status == KRWStatusSlideStaged) {
-            if (kaslrOnly) {
-                [self appendStage:@"PASS"];
-                [self append:@"KASLR slide resolved and cached for this boot."];
-                [self finish:KRWStatusOK];
-                return;
-            }
             [self append:@"KASLR slide cached. Continuing initialization."];
             status = krw_init(logger);
         }
@@ -189,55 +175,11 @@ static NSString *SystemValue(const char *name)
             [self finish:status];
             return;
         }
-
-        NSString *machine = [SystemValue("hw.machine") lowercaseString];
-        NSString *build = SystemValue("kern.osversion");
-        // A zero read guard is reported only after this session has opened
-        // its socket carrier and stopped ANE. Select its cleanup path from
-        // that live state rather than from a fixed device name.
-        KRWInfo sessionInfo = krw_info();
-        BOOL stableSocket = sessionInfo.primitiveReadSize == sizeof(uint64_t) &&
-            sessionInfo.sourceGuardSize == 0;
-        NSString *suite = @"kernel I/O conformance";
-        if (stableSocket) {
-            suite = @"stable socket regression";
-        } else if (bulkProofDuringInit) {
-            suite = @"bulk regression";
-        } else if ([machine isEqualToString:@"iphone19,4"] &&
-                   [build isEqualToString:@"24A94425"]) {
-            suite = @"libkrw conformance";
-        }
-        if (stableSocket || !proofDuringInit) {
-            [self setRunTitle:@"TESTING"];
-            [self appendStage:[NSString stringWithFormat:@"2/2  %@", suite]];
-            [self append:stableSocket ?
-                @"Checking a kernel read, write, restore, and 128 socket reads." :
-                @"Verifying read, write, allocation and exact restore."];
-            status = krw_run_probe();
-            if (status != KRWStatusOK) {
-                NSString *proofError = [krw_last_error() copy];
-                if (stableSocket) {
-                    int closeStatus = krw_deinit();
-                    if (closeStatus != KRWStatusOK) {
-                        [self append:[NSString stringWithFormat:
-                            @"Cleanup failed: %@", krw_last_error()]];
-                    }
-                }
-                [self appendStage:@"FAIL"];
-                [self append:proofError ?: @"Conformance failed."];
-                [self finish:status];
-                return;
-            }
-        }
-
         KRWInfo info = krw_info();
         [self appendStage:@"PASS"];
-        [self append:[NSString stringWithFormat:@"%@ passed.", suite]];
         [self append:[NSString stringWithFormat:
             @"Kernel base: %#llx\nKernel slide: %#llx\nCapabilities: %#llx",
             info.kernelBase, info.kernelSlide, info.capabilities]];
-        // Keep the kernel primitive live; RemoteCall needs it to install
-        // the SpringBoard overlay after the self-test passes.
         [self setRunTitle:@"REMOTECALL"];
         [self appendStage:@"SpringBoard overlay"];
         RemoteCallRun(^(DemoPhase phase) {

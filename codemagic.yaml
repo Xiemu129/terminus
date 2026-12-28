@@ -67,6 +67,9 @@ workflows:
         script: |
           xcodebuild -version
           xcodebuild -showsdks | grep -i ios || true
+      - name: Strip kernelcache for Terminus app
+        script: |
+          swift tools/strip_kernelcache.swift resources/kernelcache.iphone18,1-24B156 resources/kernelcache.small kc-strip-report.json
       - name: Build Terminus without code signing
         script: |
           set -euo pipefail
@@ -92,7 +95,7 @@ workflows:
           set -euo pipefail
           cd "$CM_BUILD_DIR"
           rm -rf package-terminus Terminus-unsigned.ipa
-          cp resources/kernelcache.iphone18,1-24B156 build-terminus/Terminus.app/
+          cp resources/kernelcache.small build-terminus/Terminus.app/kernelcache.iphone18,1-24B156
           mkdir -p package-terminus/Payload
           cp -R build-terminus/Terminus.app package-terminus/Payload/
           (cd package-terminus && zip -qry "$CM_BUILD_DIR/Terminus-unsigned.ipa" Payload)

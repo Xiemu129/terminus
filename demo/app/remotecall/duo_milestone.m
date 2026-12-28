@@ -710,25 +710,76 @@ static BOOL RCResolveProcByPID(pid_t wanted, uint64_t slide,
     return NO;
 }
 
+static pid_t RCLivePidByName(const char *wanted) {
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0};
+    size_t len = 0;
+    if (sysctl(mib, 4, NULL, &len, NULL, 0) != 0 || len == 0 ||
+        len > 4 * 1024 * 1024) {
+        return -1;
+    }
+    void *buf = malloc(len);
+    if (!buf) return -1;
+    if (sysctl(mib, 4, buf, &len, NULL, 0) != 0) {
+        free(buf);
+        return -1;
+    }
+    int32_t found = -1;
+    size_t count = len / sizeof(struct kinfo_proc);
+    struct kinfo_proc *kp = (struct kinfo_proc *)buf;
+    for (size_t i = 0; i < count; ++i) {
+        if (strncmp(kp[i].kp_proc.p_comm, wanted, 16) == 0) {
+            found = kp[i].kp_proc.p_pid;
+            break;
+        }
+    }
+    free(buf);
+    return found;
+}
+
 static BOOL RCResolveProcByName(const char *wanted, uint64_t slide,
                                 uint64_t *procOut, pid_t *pidOut,
                                 NSError **error) {
     const KRWDuoRemoteCallOffsets *o = &kKRWDuoRemoteCallOffsetsCurrent;
+    if (!wanted || !*wanted) {
+        if (error) *error = RCError(24, @"empty process name");
+        return NO;
+    }
+    // Fast path: ask sysctl for the live PID and resolve it through the
+    // kernel PID hash. This avoids walking every process in allproc (and
+    // three kernel reads per process) on the hot RemoteCall path.
+    pid_t livePid = RCLivePidByName(wanted);
+    if (livePid > 1) {
+        uint64_t candidate = 0;
+        NSError *pidError = nil;
+        if (RCResolveProcByPID(livePid, slide, &candidate, &pidError)) {
+            char name[17] = {0};
+            if (RCRead(candidate + o->proc_name, name, sizeof(name) - 1,
+                       &pidError, @"proc.p_comm")) {
+                if (strncmp(name, wanted, sizeof(name) - 1) == 0) {
+                    *procOut = candidate;
+                    if (pidOut) *pidOut = livePid;
+                    return YES;
+                }
+            }
+        }
+    }
+    // Fallback: bounded allproc walk. Only read p_pid after the name
+    // matches, cutting the walk from three reads per process to two.
     uint64_t raw = 0;
-    if (!wanted || !*wanted ||
-        !RCRead64(o->allproc + slide, &raw, error,
+    if (!RCRead64(o->allproc + slide, &raw, error,
                   @"allproc.lh_first")) return NO;
     uint64_t proc = RCPointerForAccess(raw);
     for (unsigned index = 0; index < 4096 && RCIsKernelPointer(proc);
          ++index) {
         char name[17] = {0};
-        uint32_t pid = 0;
         if (!RCRead(proc + o->proc_name, name, sizeof(name) - 1, error,
-                    @"proc.p_comm") ||
-            !RCRead32(proc + o->proc_pid, &pid, error, @"proc.p_pid")) {
+                    @"proc.p_comm")) {
             return NO;
         }
         if (strncmp(name, wanted, sizeof(name) - 1) == 0) {
+            uint32_t pid = 0;
+            if (!RCRead32(proc + o->proc_pid, &pid, error,
+                          @"proc.p_pid")) return NO;
             *procOut = proc;
             if (pidOut) *pidOut = (pid_t)pid;
             return YES;
